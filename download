@@ -1,0 +1,41 @@
+import { useSite } from "../store/SiteContext";
+import { BlockRenderer } from "../components/BlockRenderer";
+import { Footer } from "./Home";
+
+export function PageView({ navigate, slug }: { navigate: (h: string) => void; slug: string }) {
+  const { data } = useSite();
+  const page = data.pages.find((p) => p.slug === slug && p.published);
+
+  return (
+    <div className="min-h-screen bg-slate-100">
+      <nav className="sticky top-0 z-30 border-b border-slate-200 bg-white/80 backdrop-blur-md">
+        <div className="mx-auto flex max-w-4xl items-center justify-between px-4 py-3 md:px-6">
+          <button onClick={() => navigate("#/")} className="flex items-center gap-2.5">
+            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-blue-500 to-blue-700 text-lg shadow-md shadow-blue-200">
+              ▶️
+            </span>
+            <span className="font-display text-sm font-black text-slate-900">{data.settings.siteName}</span>
+          </button>
+          <button onClick={() => navigate("#/")} className="rounded-xl bg-slate-100 px-4 py-2 text-sm font-bold text-slate-700 hover:bg-slate-200">
+            🏠 الرئيسية
+          </button>
+        </div>
+      </nav>
+
+      <main className="mx-auto max-w-3xl px-4 py-10 md:px-6">
+        <div className="rounded-3xl bg-white p-6 shadow-xl shadow-slate-200/60 md:p-10">
+          {page ? (
+            <BlockRenderer blocks={page.blocks} />
+          ) : (
+            <div className="py-16 text-center">
+              <div className="mb-3 text-5xl">🔍</div>
+              <p className="text-slate-500">الصفحة غير موجودة أو غير منشورة.</p>
+            </div>
+          )}
+        </div>
+      </main>
+
+      <Footer navigate={navigate} />
+    </div>
+  );
+}

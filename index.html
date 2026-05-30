@@ -1,0 +1,221 @@
+import { useState, useEffect, useMemo } from "react";
+import { useSite } from "../store/SiteContext";
+import { BlockRenderer } from "../components/BlockRenderer";
+import { IconView, Logo } from "../components/IconView";
+import { trackLesson } from "../analytics/track";
+import { CommunityPanel } from "../community/CommunityPanel";
+import { Comments } from "../community/Comments";
+import { useCommunity } from "../community/store";
+import type { Lesson } from "../store/types";
+
+export function Reader({ navigate, initialChapter, initialLesson }: { navigate: (h: string) => void; initialChapter?: string; initialLesson?: string }) {
+  const { data, isUnlocked, unlock } = useSite();
+  const s = data.settings;
+
+  const flat = useMemo(
+    () => data.chapters.flatMap((ch) => ch.lessons.map((ls) => ({ chapterId: ch.id, chapterTitle: ch.title, chapterIcon: ch.icon, lesson: ls }))),
+    [data.chapters]
+  );
+
+  const firstOfChapter = (cid?: string, lid?: string) => {
+    if (lid) {
+      const li = flat.findIndex((f) => f.lesson.id === lid);
+      if (li >= 0) return li;
+    }
+    if (cid) {
+      const idx = flat.findIndex((f) => f.chapterId === cid);
+      if (idx >= 0) return idx;
+    }
+    return 0;
+  };
+
+  const [pos, setPos] = useState(() => firstOfChapter(initialChapter, initialLesson));
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [openChapter, setOpenChapter] = useState<string>(initialChapter || data.chapters[0]?.id || "");
+  const [code, setCode] = useState("");
+  const [codeError, setCodeError] = useState(false);
+  const [view, setView] = useState<"lesson" | "community">("lesson");
+  const community = useCommunity();
+  const myPmUnread = community.me ? community.data.pms.filter((m) => m.to === community.me!.id && !m.read).length : 0;
+
+  useEffect(() => { window.scrollTo({ top: 0, behavior: "smooth" }); }, [pos]);
+  useEffect(() => {
+    const item = flat[Math.min(pos, flat.length - 1)];
+    if (item) trackLesson(item.lesson.title);
+  }, [pos, flat]);
+
+  if (flat.length === 0) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-100 p-6 text-center">
+        <div>
+          <p className="text-slate-500">لا يوجد محتوى بعد. أضف فصولًا ودروسًا من لوحة التحكم.</p>
+          <button onClick={() => navigate("#/")} className="mt-4 rounded-xl bg-[color:var(--brand)] px-5 py-2.5 text-sm font-bold text-white">العودة للرئيسية</button>
+        </div>
+      </div>
+    );
+  }
+
+  const safePos = Math.min(pos, flat.length - 1);
+  const current = flat[safePos];
+  const lesson: Lesson = current.lesson;
+  const locked = s.paidEnabled && lesson.isFree === false && !isUnlocked;
+
+  const goToLesson = (chapterId: string, lessonId: string) => {
+    const idx = flat.findIndex((f) => f.chapterId === chapterId && f.lesson.id === lessonId);
+    if (idx >= 0) setPos(idx);
+    setSidebarOpen(false);
+    setView("lesson");
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-100">
+      <div className="mx-auto flex max-w-7xl gap-6 px-3 py-4 md:px-6 md:py-6">
+        {/* Sidebar */}
+        {sidebarOpen && <div className="fixed inset-0 z-40 bg-slate-900/50 backdrop-blur-sm lg:hidden" onClick={() => setSidebarOpen(false)} />}
+        <aside className={`fixed inset-y-0 right-0 z-50 w-80 transform overflow-y-auto bg-white p-5 shadow-2xl transition-transform lg:static lg:z-0 lg:block lg:w-72 lg:shrink-0 lg:translate-x-0 lg:rounded-3xl lg:border lg:border-slate-200 lg:shadow-sm ${sidebarOpen ? "translate-x-0" : "translate-x-full"}`}>
+          <div className="mb-5 flex items-center justify-between">
+            <button onClick={() => navigate("#/")} className="flex items-center gap-2.5">
+              <Logo kind={s.logoKind} value={s.logoValue} />
+              <div className="text-right">
+                <div className="font-display text-sm font-black leading-tight text-slate-900">{s.siteName}</div>
+                <div className="text-[10px] font-bold text-[color:var(--brand)]">المنهج الكامل</div>
+              </div>
+            </button>
+            <button onClick={() => setSidebarOpen(false)} className="text-2xl text-slate-400 lg:hidden">✕</button>
+          </div>
+
+          <button onClick={() => navigate("#/")} className="mb-3 flex w-full items-center gap-2 rounded-xl bg-slate-100 px-4 py-3 text-sm font-bold text-slate-700 transition hover:bg-slate-200">🏠 العودة للرئيسية</button>
+
+          <button onClick={() => { setView("community"); setSidebarOpen(false); }} className={`mb-5 flex w-full items-center gap-2 rounded-xl px-4 py-3 text-sm font-bold transition ${view === "community" ? "bg-[color:var(--brand)] text-white" : "bg-blue-50 text-[color:var(--brand)] hover:bg-blue-100"}`}>
+            <span>👥</span> المجتمع
+            <span className="mr-auto flex items-center gap-1.5">
+              <span className="flex items-center gap-1 text-[10px] font-bold opacity-80"><span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />{community.onlineIds.length}</span>
+              {myPmUnread > 0 && <span className="rounded-full bg-red-500 px-1.5 text-[10px] text-white">{myPmUnread}</span>}
+            </span>
+          </button>
+
+          <div className="mb-2 px-1 text-[11px] font-bold uppercase tracking-widest text-slate-400">المنهج</div>
+          <nav className="space-y-1.5">
+            {data.chapters.map((ch) => {
+              const isOpen = openChapter === ch.id;
+              return (
+                <div key={ch.id} className="overflow-hidden rounded-xl border border-slate-100">
+                  <button onClick={() => setOpenChapter(isOpen ? "" : ch.id)} className="flex w-full items-center gap-2.5 bg-slate-50 px-3 py-2.5 text-right text-sm font-bold text-slate-700 transition hover:bg-slate-100">
+                    <IconView icon={{ ...ch.icon, size: 28 }} />
+                    <span className="flex-1 leading-snug">{ch.title}</span>
+                    <span className="text-xs text-slate-400">{isOpen ? "▲" : "▼"}</span>
+                  </button>
+                  {isOpen && (
+                    <div className="space-y-0.5 p-1.5">
+                      {ch.lessons.map((ls) => {
+                        const active = current.chapterId === ch.id && lesson.id === ls.id;
+                        const isPaid = s.paidEnabled && ls.isFree === false && !isUnlocked;
+                        return (
+                          <button key={ls.id} onClick={() => goToLesson(ch.id, ls.id)} className={`flex w-full items-center gap-2 rounded-lg px-3 py-2 text-right text-[13px] transition ${active ? "bg-[color:var(--brand)] font-bold text-white" : "text-slate-600 hover:bg-slate-100"}`}>
+                            <span className="text-xs">{isPaid ? "🔒" : "•"}</span>
+                            <span className="flex-1 leading-snug">{ls.title}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </nav>
+        </aside>
+
+        {/* Main */}
+        <main className="min-w-0 flex-1">
+          <div className="mb-4 flex items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm lg:hidden">
+            <button onClick={() => setSidebarOpen(true)} className="flex items-center gap-2 rounded-xl bg-[color:var(--brand)] px-4 py-2 text-sm font-bold text-white">☰ المنهج</button>
+            <button onClick={() => setView(view === "community" ? "lesson" : "community")} className="rounded-xl bg-blue-50 px-4 py-2 text-sm font-bold text-[color:var(--brand)]">👥 المجتمع</button>
+          </div>
+
+          {view === "community" ? (
+            <div className="animate-fade-up">
+              <CommunityPanel />
+              <footer className="py-8 text-center text-xs text-slate-400">{s.courseTitle} — 2026</footer>
+            </div>
+          ) : (
+          <>
+          
+
+          <div className="mb-4 flex items-center gap-3 rounded-2xl border border-slate-200 bg-white px-5 py-3 shadow-sm">
+            <span className="hidden text-xs font-bold text-slate-500 sm:block">تقدّمك</span>
+            <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-100">
+              <div className="h-full rounded-full bg-gradient-to-l from-[color:var(--brand)] to-[color:var(--accent)] transition-all duration-500" style={{ width: `${((safePos + 1) / flat.length) * 100}%` }} />
+            </div>
+            <span className="text-xs font-bold text-[color:var(--brand)]">{safePos + 1} / {flat.length}</span>
+          </div>
+
+          <article className="rounded-3xl bg-white p-5 shadow-xl shadow-slate-200/60 md:p-10">
+            <div className="animate-fade-up">
+              <header className="mb-6 border-b-2 border-dashed border-slate-200 pb-5">
+                <div className="mb-2 inline-block rounded-full bg-blue-50 px-3 py-1 text-xs font-bold text-[color:var(--brand)]">{current.chapterTitle}</div>
+                <h1 className="font-display text-2xl font-black leading-tight text-slate-900 md:text-3xl">{lesson.title}</h1>
+              </header>
+
+              {locked ? (
+                <LockedView code={code} setCode={setCode} error={codeError} notice={s.paidNotice} onSubmit={() => { if (unlock(code)) setCodeError(false); else setCodeError(true); }} />
+              ) : (
+                <>
+                  <BlockRenderer blocks={lesson.blocks} />
+
+                  {lesson.summary.length > 0 && (
+                    <div className="mt-12 rounded-3xl border border-slate-200 bg-gradient-to-br from-slate-50 to-blue-50/40 p-6 md:p-7">
+                      <h3 className="font-display mb-4 flex items-center gap-2 text-lg font-extrabold text-slate-900"><span>📝</span> ملخص الدرس</h3>
+                      <ul className="grid gap-3">
+                        {lesson.summary.map((su, i) => (<li key={i} className="flex gap-2.5 text-[14.5px] leading-relaxed text-slate-700"><span className="mt-0.5 text-emerald-600">✓</span><span>{su}</span></li>))}
+                      </ul>
+                    </div>
+                  )}
+
+                  {lesson.actions.length > 0 && (
+                    <div className="mt-5 rounded-3xl bg-gradient-to-br from-[color:var(--brand)] to-[color:var(--brand-dark)] p-6 text-white shadow-xl md:p-7">
+                      <h3 className="font-display mb-4 flex items-center gap-2 text-lg font-extrabold"><span>🎯</span> خطوات تنفيذية الآن</h3>
+                      <ol className="grid gap-3">
+                        {lesson.actions.map((a, i) => (<li key={i} className="flex gap-3 text-[14.5px] leading-relaxed"><span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/20 text-xs font-bold">{i + 1}</span><span className="pt-0.5">{a}</span></li>))}
+                      </ol>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+
+            <div className="mt-12 flex items-center justify-between gap-3 border-t border-slate-100 pt-6">
+              <button disabled={safePos <= 0} onClick={() => setPos(safePos - 1)} className="rounded-xl bg-slate-100 px-5 py-3 text-sm font-bold text-slate-700 transition hover:bg-slate-200 disabled:cursor-not-allowed disabled:opacity-40">→ السابق</button>
+              <span className="text-xs font-bold text-slate-400">{safePos + 1} / {flat.length}</span>
+              <button disabled={safePos >= flat.length - 1} onClick={() => setPos(safePos + 1)} className="rounded-xl bg-[color:var(--brand)] px-5 py-3 text-sm font-bold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40">التالي ←</button>
+            </div>
+          </article>
+
+          {!locked && (
+            <div className="mt-6 rounded-3xl bg-white p-5 shadow-xl shadow-slate-200/60 md:p-8">
+              <Comments lessonId={lesson.id} />
+            </div>
+          )}
+
+          <footer className="py-8 text-center text-xs text-slate-400">{s.courseTitle} — 2026</footer>
+          </>
+          )}
+        </main>
+      </div>
+    </div>
+  );
+}
+
+function LockedView({ code, setCode, error, notice, onSubmit }: { code: string; setCode: (s: string) => void; error: boolean; notice: string; onSubmit: () => void }) {
+  return (
+    <div className="py-12 text-center">
+      <div className="mx-auto mb-5 flex h-20 w-20 items-center justify-center rounded-3xl bg-amber-50 text-4xl">🔒</div>
+      <h2 className="font-display mb-2 text-xl font-black text-slate-900">محتوى للمشتركين</h2>
+      <p className="mx-auto mb-6 max-w-md text-sm leading-relaxed text-slate-500">{notice}</p>
+      <div className="mx-auto flex max-w-xs flex-col gap-2">
+        <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="أدخل رمز الوصول" className="rounded-xl border border-slate-300 px-4 py-3 text-center text-sm outline-none focus:border-[color:var(--brand)] focus:ring-2 focus:ring-blue-100" onKeyDown={(e) => e.key === "Enter" && onSubmit()} />
+        {error && <p className="text-sm font-bold text-red-500">رمز غير صحيح ✗</p>}
+        <button onClick={onSubmit} className="rounded-xl bg-[color:var(--brand)] px-5 py-3 text-sm font-bold text-white transition hover:opacity-90">فتح المحتوى ←</button>
+      </div>
+    </div>
+  );
+}
